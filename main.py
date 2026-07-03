@@ -1,6 +1,9 @@
 """
 Module that reads the teachers evaluation report in .xlsx,
 analize the data, makes a report and graphs the results.
+
+Note: july 2026, this is version 2, with modified columns and calculations because
+the EXCEL report was changed in 2026-1
 """
 import os
 import sys
@@ -79,15 +82,20 @@ def clean_data(df):
     :returns: pandas.DataFrame object - the data with the needed columns
     """
     df.columns = df.columns.str.strip()
-    df['MAESTRO'] = df['MAESTRO'].str.strip()
+
+    # Strip whitespace from every string cell
+    object_cols = df.select_dtypes(include=["object", "string"]).columns
+    df[object_cols] = df[object_cols].apply(lambda col: col.str.strip())
+
     #Column numbers should be updated if any update to the report is done
     #This columns are for 2026-1 term
-    index = [2, 8, 9, 12, 13, 14, 15, 17, 18, 20, 21, 23, 30, 31] #column 33 are the comments
+    # Columns 1, 2 and 9 are teachers info. 10 tru 29 are questions, 30 is not included
+    index = [1, 2, 9] + list(range(10, 30))
     cols_needed = df.columns[index]
     filtered_data = df[cols_needed]
 
     #Drops a row if there is no teacher who assign the ratings to
-    filtered_data = filtered_data.dropna(subset=['MAESTRO'])
+    filtered_data = filtered_data.dropna(subset=['Profesor'])
 
     return filtered_data
 
@@ -101,13 +109,14 @@ def translate_df(df):
     :returns: pandas.DataFrame objetc - data with translated values
     """
     likert_dict = {
-        'Excellent' : 5,
-        'Very Good' : 4,
-        'Good' : 3,
-        'Fair' : 2,
-        'Poor' : 1,
+        'Muy de acuerdo' : 5, 
+        'De acuerdo' : 4,
+        'Neutral' : 3, 
+        'En desacuerdo' : 2,
+        'Muy en desacuerdo' : 1, 
     }
 
+    # This dictionary was not used in 2026-1
     overall_dict = {
         'Excelente/ Excellent' : 5, #Without space after Excelente
         'Muy buena / Very Good' : 4,
@@ -119,10 +128,10 @@ def translate_df(df):
     translated_df.index.name = 'ID_REPORTE'
 
     #Just in case, assuring numbers are not str
-    question_cols = df.columns[3:14]
+    question_cols = df.columns[3:]
     for column in question_cols:
         translated_df[column] = pd.to_numeric(translated_df[column], errors='coerce')
-
+    
     return translated_df
 
 
@@ -130,9 +139,9 @@ def calc_evaluation(df):
     """
     Fuction that makes the main calculations.
     As of 2026-1 term, the columns in df are as follows:
-        Columns 0, 1, 2, 14 are the teachers info and final comment
-        Columns 3 to 11 and 13 are likert style questions
-        Column 12 is a numerical value question
+        Columns 0, 1, 9, are the teachers info and final comment
+        Columns 10 to 29 are likert style questions
+
 
     :param df: pandas.DataFrame objetc - DataFrame with only the needed columns
     :returns: pandas.DataFrame objetc - Data with averages calculated
@@ -141,22 +150,23 @@ def calc_evaluation(df):
     #Setting up the rows rules.
     #As the data does not show the teachers 'ZONA' (zone) but instead the students's,
     #the 'ZONA' rule will try to guess teacher's zone based on the most frequent 'ZONA'
-    question_cols = df.columns[3:14]
+    question_cols = df.columns[3:]
     rules = {
-        'ZONA' : lambda x: x.mode()[0],
-        'NUMEMPLEADO' : 'first',
+        'zona' : lambda x: x.mode()[0],
+        'num empleado' : 'first',
     }
     #Adding the questions columns to rules
     for column in question_cols:
         rules[column] = 'mean'
 
     #Averaging rows
-    calculated_data = df.groupby('MAESTRO', as_index=False).agg(rules)
+    calculated_data = df.groupby('Profesor', as_index=False).agg(rules)
     calculated_data.index.name = 'ID_REPORTE'
 
     #Adding the last column for average of averages
     calculated_data['EVALUACION FINAL'] = calculated_data[question_cols].mean(axis=1)
     calculated_data = calculated_data.round(2)
+    
     return calculated_data
 
 
@@ -172,13 +182,14 @@ def graph_data(df):
         os.makedirs('graficas_maestros')
 
     #Naming the questions. Shorts for saving space
-    question_labels = [f'P{i+1}' for i in range(11)] + ['Promedio']
+    question_labels = [f'P{i+1}' for i in range(20)] + ['Promedio']
 
-    colors = ['skyblue'] * 11 + ['orange']
+    # 20 questions skyblue and 1 average orange
+    colors = ['skyblue'] * 20 + ['orange']
 
     for _, row in df.iterrows():
-        teachers_name = row['MAESTRO']
-        values = [row[col] for col in df.columns[3:15]]
+        teachers_name = row['Profesor']
+        values = [row[col] for col in df.columns[3:24]]
 
         #Creates the blank page
         plt.figure(figsize=(10, 6))
@@ -199,7 +210,7 @@ def graph_data(df):
 
         #Saving the image
         #Replacing spaces. Was suggested by coworker for compatibility
-        file_name = f'graficas_maestros/{teachers_name.replace(' ', '_')}.png'
+        file_name = f"graficas_maestros/{teachers_name.replace(' ', '_')}.png"
         plt.savefig(file_name)
 
         #Closing the file, saving RAM
